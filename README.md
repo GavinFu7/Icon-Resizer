@@ -6,8 +6,6 @@
 
 macOS 小工具：把一張 Icon 原圖一次縮放成多種尺寸，適合用於 iOS / macOS App Icon、Android mipmap，以及 Xcode `Contents.json`。
 
-目前版本：**2.0**。變更紀錄見 [CHANGELOG.md](CHANGELOG.md)。
-
 ## 功能
 
 - **拖放或選檔**：支援 PNG、JPEG、TIFF、WebP、GIF、BMP、HEIC 等常見圖片格式
