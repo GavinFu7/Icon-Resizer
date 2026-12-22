@@ -101,6 +101,81 @@ enum ImageResizeService {
         return ConvertResult(writtenCount: writtenPaths.count, outputPaths: writtenPaths)
     }
 
+    static func convert(
+        sourceURL: URL,
+        contentsJSONURL: URL,
+        destinationFolder: URL
+    ) throws -> ConvertResult {
+        let startedSourceAccess = sourceURL.startAccessingSecurityScopedResource()
+        let startedJSONAccess = contentsJSONURL.startAccessingSecurityScopedResource()
+        let startedFolderAccess = destinationFolder.startAccessingSecurityScopedResource()
+        let folderURL = destinationFolder
+        defer {
+            if startedSourceAccess {
+                sourceURL.stopAccessingSecurityScopedResource()
+            }
+            if startedJSONAccess {
+                contentsJSONURL.stopAccessingSecurityScopedResource()
+            }
+            if startedFolderAccess {
+                destinationFolder.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        guard let sourceImage = NSImage(contentsOf: sourceURL),
+              sourceImage.isValid,
+              let cgSource = sourceImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                ?? rasterize(sourceImage)
+        else {
+            throw ImageResizeError.invalidImage
+        }
+
+        let catalog = try AssetCatalogContents.prepare(from: contentsJSONURL)
+        var writtenPaths: [String] = []
+
+        for output in catalog.outputs {
+            guard output.width > 0, output.height > 0 else {
+                throw ImageResizeError.invalidSize(width: output.width, height: output.height)
+            }
+
+            let trimmedName = output.filename.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty else {
+                throw ImageResizeError.emptyFileName
+            }
+
+            let outputURL = folderURL.appendingPathComponent(trimmedName)
+            let parent = outputURL.deletingLastPathComponent()
+            if parent.path != folderURL.path {
+                do {
+                    try FileManager.default.createDirectory(
+                        at: parent,
+                        withIntermediateDirectories: true
+                    )
+                } catch {
+                    throw ImageResizeError.createDirectoryFailed(path: parent.path, underlying: error)
+                }
+            }
+
+            guard let resized = resize(cgImage: cgSource, width: output.width, height: output.height) else {
+                throw ImageResizeError.invalidImage
+            }
+
+            do {
+                try writePNG(resized, to: outputURL)
+            } catch {
+                throw ImageResizeError.writeFailed(path: outputURL.path, underlying: error)
+            }
+
+            writtenPaths.append(outputURL.path)
+        }
+
+        if catalog.didFillFilenames {
+            try AssetCatalogContents.write(catalog, to: contentsJSONURL)
+        }
+
+        return ConvertResult(writtenCount: writtenPaths.count, outputPaths: writtenPaths)
+    }
+
     private static func resize(cgImage: CGImage, width: Int, height: Int) -> CGImage? {
         let colorSpace = cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
@@ -123,8 +198,9 @@ enum ImageResizeService {
     }
 
     private static func writePNG(_ image: CGImage, to url: URL) throws {
-        guard let destination = CGImageDestinationCreateWithURL(
-            url as CFURL,
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data,
             UTType.png.identifier as CFString,
             1,
             nil
@@ -134,6 +210,11 @@ enum ImageResizeService {
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else {
             throw ImageResizeError.writeFailed(path: url.path, underlying: nil)
+        }
+        do {
+            try (data as Data).write(to: url, options: .atomic)
+        } catch {
+            throw ImageResizeError.writeFailed(path: url.path, underlying: error)
         }
     }
 

@@ -15,8 +15,8 @@ struct Icon_ResizerApp: App {
         WindowGroup {
             ContentView()
                 .environment(presetStore)
-                .frame(minWidth: 720, minHeight: 560)
+                .frame(minWidth: 720, minHeight: 640)
         }
-        .defaultSize(width: 860, height: 640)
+        .defaultSize(width: 860, height: 760)
     }
 }
